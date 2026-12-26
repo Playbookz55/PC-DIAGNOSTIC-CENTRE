@@ -53,11 +53,14 @@ def diagnose(data, history):
     errors = [r for r in data.get('devices') or [] if r.get('ConfigManagerErrorCode') not in (None, 0, 22)]
     driver = any(n in names for n in ['Driver load failed', 'Display driver recovered',
                                       'Driver host failure', 'Device offline'])
-    if errors or driver:
+    if any(r.get('ConfigManagerErrorCode') == 28 for r in errors):
+        issues.append(('Review', 'High', 'Windows reports a missing driver (code 28)',
+                       'Check the affected device in Device Manager. Consult its manufacturer for compatible drivers.'))
+    if driver or any(r.get('ConfigManagerErrorCode') != 28 for r in errors):
         reason = ('Current device errors and past driver events may be related. The device match is unconfirmed.'
                   if errors and driver else 'A device or driver reported a problem. It may be temporary.')
         issues.append(('Review', 'Low' if errors and driver else 'Medium', 'Check device status',
-                       reason + ' Compare Driver Centre with Device Manager before making changes.'))
+                       reason + ' Compare Drivers with Device Manager before making changes.'))
     for k, label, tip in [('ram', 'Memory', 'Check the largest apps in Performance.'),
                           ('cpu', 'CPU', 'Check Task Manager for ongoing CPU work.')]:
         if len(history) >= 5 and all((r.get(k) or 0) >= 90 for r in list(history)[-5:]):
