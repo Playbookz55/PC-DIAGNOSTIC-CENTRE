@@ -1,11 +1,20 @@
 # Architecture
 
-- **pdc/collect.py** runs local psutil queries and launches a fixed Windows PowerShell command with no profile, shell expansion or user arguments. The helper has a 75-second budget. Cancellation disposes of the app's own helper. Other processes are read only.
-- **pdc/windows.ps1** isolates CIM and Get-WinEvent queries by section. One compact JSON object per section returns through a pipe. Null indicates failure. A successful empty event search means no matching records in the search window. Results are decoded when the helper exits.
-- **pdc/analysis.py** matches provider and event ID together, evaluates current device codes and disk signals, and checks sustained load over five samples. Confidence refers to the stated finding. A restart record alone cannot identify the cause. The report uses fixed text and numeric aggregates.
-- **pdc/app.py** owns two Qt workers. One samples roughly every two seconds and requests process memory every fifth cycle. The other runs a single scan at a time. Qt signals deliver results to the window. Shutdown signals cancellation and waits asynchronously for workers.
-- **pdc/widgets.py** draws a bounded 31-sample history and renders text and tables. Theme and inventory are session-only.
+The Qt window owns two workers. No daemon, database or persistent user configuration is needed.
 
-## Tradeoffs
+## Data flow
 
-The built-in providers favor compatibility over sensor breadth. Slow providers can delay inventory. Throughput does not estimate link or disk saturation. No background daemon, persistent database, remote model or automatic repair is used.
+1. **pdc/collect.py** samples psutil CPU, memory and byte deltas. The Performance page requests resident process memory about every ten seconds. Monitoring pauses when minimized. Changing intervals clears the bounded 31-point history.
+2. **pdc/windows.ps1** runs once per scan through the system Windows PowerShell executable. Fixed CIM and System log queries return compact JSON lines over a pipe. A reader thread drains bounded lines while the worker checks cancellation and a 75-second deadline. The UI receives progress through Qt signals. Session caching skips successful CPU, baseboard and memory queries on repeat scans.
+3. **pdc/evidence.py** interprets codes and groups different reboot record types within 120 seconds of the newest member. It separates repeated IDs and conflicting stop codes. Missing times stay separate. **pdc/analysis.py** applies severity and confidence rules and produces a summary from fixed wording, validated numbers and a local scan timestamp.
+4. **pdc/app.py** handles navigation, snapshots, monitoring preferences and shutdown. **pdc/widgets.py** draws graphs and supplies sortable, searchable tables. Report text and escaped HTML are previewed before an explicit atomic save.
+
+## Interpretation
+
+Check the provider and ID together. A nonzero Kernel-Power 41 bug-check value or a WER SystemErrorReporting 1001 record is stop-error evidence. An unclean shutdown by itself has several possible causes. Grouping uses local log timestamps, which are imperfect around delayed logging and clock changes. Device associations use case-insensitive exact instance IDs. A matched event does not establish causation.
+
+Storage reports Windows physical disk status, active SMART failure-prediction flags and the temperature from the associated Windows storage reliability counter independently. Missing, zero and out-of-range temperature responses are suppressed. Generic thermal-zone estimates are excluded.
+
+## Provider references
+
+[Event 41](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/event-id-41-restart) · [Bug checks](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-code-reference2) · [Device Manager codes](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/device-manager-problem-codes) · [Storage reliability](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagereliabilitycounter) · [Physical disk association](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-physicaldisktostoragereliabilitycounter)

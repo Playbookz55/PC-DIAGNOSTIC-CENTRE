@@ -1,7 +1,11 @@
-# Security
+# Security and privacy
 
-Report vulnerabilities privately to the repository owner through GitHub private vulnerability reporting if enabled. Otherwise request a private contact channel without publishing exploit details or machine data.
+Run a trusted checkout or intact local build as a standard user. PDC performs read-only diagnostics without automatic repairs, privilege changes, telemetry, crash uploads or a network updater. It never needs a password or token.
 
-Run from a trusted checkout as a standard user. The application uses local diagnostic APIs and a bundled PowerShell script. It has no telemetry, updater or diagnostic upload. It does not change execution policy. Enterprise restrictions may limit results.
+- PowerShell uses an absolute system path, fixed arguments, no profile, no user-supplied commands and a restricted module search path. The packaged script is executable code. Keep the whole app directory protected. Only PDC's own helper is stopped on cancellation, oversized output or timeout.
+- Provider failures and access restrictions reduce coverage. PDC limits returned records, line size and displayed strings. Startup executable names are never launched. Company metadata is best effort from selected local fixed-drive paths and is not a signature check.
+- Paths and device information can appear on screen and in memory. Reports omit raw names, event payloads, paths, network identifiers and serials. They still reveal scan time, numeric readings, counts and diagnostic conclusions. Review the displayed text or HTML source before saving.
+- Saves require a selected text or HTML destination. Direct UNC paths and symbolic link targets are rejected. Choose a private unsynced local directory. Windows auditing, mapped drives, directory junctions and cloud folder synchronization are outside PDC's control.
+- Logs, reports, dumps, screenshots, environments and builds belong outside version control. Use synthetic fixtures for bug reports.
 
-Device names, local paths and command metadata may appear on screen or in process memory. Reports include selected numeric values and diagnostic conclusions. Check the preview and choose an unsynced local folder for private exports. Operating system logging and folder synchronization are outside the application's control.
+Report vulnerabilities privately through GitHub private vulnerability reporting if enabled. Otherwise ask the owner for a private contact channel without publishing sensitive details.
