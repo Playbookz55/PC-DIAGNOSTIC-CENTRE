@@ -11,7 +11,7 @@ def smoke_check():
     app = QApplication([])
     app.setStyle('Fusion')
     window = Window(live=False)
-    window.show()
+    window.launch()
     result = 1
 
     def finish():
@@ -21,7 +21,15 @@ def smoke_check():
                 and window.data.get('state') in ('Partial', 'Scanned')):
             for index in range(len(PAGES)):
                 window.show_page(index)
-            result = 0
+            if window.isMaximized() and not window.windowIcon().isNull():
+                window.full.click()
+                if window.isFullScreen():
+                    window.leave_fullscreen()
+                    window.showNormal()
+                    window.toggle_fullscreen()
+                    window.toggle_fullscreen()
+                    if not window.isFullScreen() and not window.isMaximized():
+                        result = 0
         window.close()
 
     window.scanner.finished.connect(finish)

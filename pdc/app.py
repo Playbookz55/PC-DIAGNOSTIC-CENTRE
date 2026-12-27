@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal, QTimer, QSaveFile, QIODevice
+from PySide6.QtGui import QIcon, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
@@ -67,8 +68,10 @@ class Window(QMainWindow):
     def __init__(self, live=True):
         super().__init__()
         self.setWindowTitle('PC Diagnostic Centre')
-        self.resize(1120, 780)
-        self.setMinimumSize(790, 540)
+        self.setWindowIcon(QIcon(str(Path(__file__).with_name('mark.ico'))))
+        self.was_maximized = True
+        self.resize(1050, 680)
+        self.setMinimumSize(790, 550)
         self.monitor_failed = False
         self.history = deque(maxlen=31)
         self.data, self.plots, self.tasks = {}, {}, []
@@ -89,7 +92,8 @@ class Window(QMainWindow):
         side.setSpacing(2)
         side.parentWidget().setFixedWidth(211)
         brand = box(side, True, 'row', 4)
-        logo = label('PC', 'logo')
+        logo = label('', 'brand')
+        logo.setPixmap(self.windowIcon().pixmap(39, 39))
         logo.setAlignment(Qt.AlignCenter)
         logo.setFixedSize(39, 39)
         brand.addWidget(logo)
@@ -113,6 +117,12 @@ class Window(QMainWindow):
         self.theme = QPushButton('Dark theme')
         self.theme.clicked.connect(self.toggle)
         side.addWidget(self.theme)
+        self.full = QPushButton('Fullscreen   F11')
+        self.full.setToolTip('Toggle fullscreen with F11. Press Escape to return.')
+        self.full.clicked.connect(self.toggle_fullscreen)
+        side.addWidget(self.full)
+        QShortcut(Qt.Key_F11, self, activated=self.toggle_fullscreen)
+        QShortcut(Qt.Key_Escape, self, activated=self.leave_fullscreen)
         main = box(layout, role='main', pad=19)
         top = box(main, True, 'top', 0)
         self.title = label('', 'title')
@@ -126,13 +136,32 @@ class Window(QMainWindow):
         top.addWidget(self.action)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         main.addWidget(self.scroll)
         self.setStyleSheet(style(False))
         self.show_page(0)
         if live:
             self.watcher.start()
             self.start()
+
+    def launch(self):
+        self.showMaximized()
+
+    def toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.leave_fullscreen()
+            return
+        self.was_maximized = self.isMaximized()
+        self.showFullScreen()
+        self.full.setText('Exit fullscreen   Esc')
+
+    def leave_fullscreen(self):
+        if self.isFullScreen():
+            if self.was_maximized:
+                self.showMaximized()
+            else:
+                self.showNormal()
+            self.full.setText('Fullscreen   F11')
 
     def toggle(self):
         self.dark = not self.dark
@@ -315,7 +344,7 @@ class Window(QMainWindow):
         if self.busy:
             panel.addWidget(label('Checking devices, storage and the System event log…', 'muted', True))
         elif not issues:
-            panel.addWidget(label('No rules triggered on available evidence.', 'body', True))
+            panel.addWidget(label('No findings in the available data. Check coverage below.', 'body', True))
         for level, confidence, title, tip in issues[:2] if self.page == 0 else issues:
             panel.addWidget(label(f'{level}   /   {title}    ·    {confidence} confidence', 'warn', True))
             panel.addWidget(label(tip, 'body', True))
@@ -436,8 +465,11 @@ class Window(QMainWindow):
 
 
 def main():
+    if sys.platform == 'win32':
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('PDC.Desktop')
     app = QApplication(sys.argv)
     app.setStyle('Fusion')
     window = Window()
-    window.show()
+    window.launch()
     return app.exec()

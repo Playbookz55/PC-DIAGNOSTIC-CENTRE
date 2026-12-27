@@ -1,3 +1,3 @@
 """PC Diagnostic Centre."""
 
-VERSION = '0.2.0-dev'
+VERSION = '0.3.0-beta.1'

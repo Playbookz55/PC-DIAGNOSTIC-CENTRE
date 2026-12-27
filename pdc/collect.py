@@ -93,7 +93,7 @@ def windows(stop, progress, timeout=75, cached=False):
     environment = os.environ.copy()
     environment['PSModulePath'] = str(shell.parent / 'Modules')
     with subprocess.Popen(
-        [str(shell), '-NoLogo', '-NonInteractive', '-NoProfile', '-Command', script],
+        [str(shell), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
         creationflags=subprocess.CREATE_NO_WINDOW, cwd=folder.value, env=environment
     ) as proc:

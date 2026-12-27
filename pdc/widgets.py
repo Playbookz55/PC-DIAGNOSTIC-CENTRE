@@ -67,7 +67,7 @@ def table(parent, headers, rows, empty='No entries returned', limit=10, search=F
             grid.setItem(i, j, item)
     grid.resizeColumnsToContents()
     for j in range(len(headers)):
-        grid.setColumnWidth(j, min(370, max(100, grid.columnWidth(j) + 18)))
+        grid.setColumnWidth(j, min(440, max(100, grid.columnWidth(j) + 32)))
     grid.horizontalHeader().setStretchLastSection(True)
     grid.setFixedHeight(58 + min(len(rows), limit) * grid.verticalHeader().defaultSectionSize())
     grid.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
@@ -154,7 +154,7 @@ def style(dark):
     QLineEdit,QComboBox {{background:{bg};border:1px solid {border};border-radius:6px;padding:6px;}}
     QComboBox QAbstractItemView {{background:{card};color:{fg};}}
     QPushButton {{border:1px solid {border};padding:9px 14px;border-radius:9px;background:{card};font-weight:600;}}
-    QPushButton#nav {{text-align:left;border:none;padding:8px 12px;color:{sub};}}
+    QPushButton#nav {{text-align:left;border:none;padding:7px 12px;color:{sub};}}
     QPushButton:hover,QPushButton#nav:hover,QPushButton#nav:checked {{background:{tint};color:{accent};}}
     QPushButton#nav:checked {{border-left:4px solid {accent};font-weight:700;}}
     QPushButton#scan,#logo {{background:#087e73;color:white;border-radius:9px;font-weight:bold;}}
