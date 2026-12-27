@@ -14,3 +14,5 @@ Use Python 3.14 x64 with the pinned runtime wheels and run the following from th
 ```
 
 The GitHub Actions job uses a Windows Server runner with read-only repository access. Keep real device queries and any report artifacts out of CI. Check cancellation, restart and window close on physical Windows separately. Verify the exact packaged artifact after any collector or Qt change.
+
+Check F11 and Escape from maximized and restored windows. Test navigation in both themes. Only stage reviewed synthetic screenshots. Regenerate the ICO with make_icon.py after editing the SVG. Never stage distributions.

@@ -18,3 +18,5 @@ Storage reports Windows physical disk status, active SMART failure-prediction fl
 ## Provider references
 
 [Event 41](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/event-id-41-restart) · [Bug checks](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-code-reference2) · [Device Manager codes](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/device-manager-problem-codes) · [Storage reliability](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagereliabilitycounter) · [Physical disk association](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-physicaldisktostoragereliabilitycounter)
+
+Window.launch uses native maximization. Window-scoped shortcuts and the sidebar toggle switch fullscreen, preserving the previous maximized flag and normal geometry. make_icon.py renders nine ICO sizes from the original SVG. assemble.py verifies resources and archive integrity.

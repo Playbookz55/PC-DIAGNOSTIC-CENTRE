@@ -1,6 +1,18 @@
+<img src="pdc/mark.svg" width="76" alt="Monitor and pulse mark">
+
 # PC Diagnostic Centre
 
-Development version 0.2.0-dev. A read-only Windows desktop diagnostic tool. See live activity, inspect hardware and drivers, review system events and save a privacy-filtered summary. No cloud service or administrator prompt is required.
+**0.3.0-beta.1 · source preview · no public binary release**
+
+ A read-only Windows desktop diagnostic tool. See live activity, inspect hardware and drivers, review system events and save a privacy-filtered summary. No cloud service or administrator prompt is required.
+
+![Dashboard with synthetic activity](docs/dashboard.png)
+
+## What you can check
+
+Inspect hardware, correlate restarts, review device status and search startup entries. Smart Diagnosis explains findings and suggests manual next steps. Text and standalone HTML reports omit raw identifiers by default.
+
+**Privacy** · No telemetry or automatic repairs. Names and paths can appear on screen. Preview reports and choose an unsynchronized folder.
 
 ## Run from source
 
@@ -12,7 +24,7 @@ python -m venv .venv
 .\Launch.cmd
 ```
 
-After setup, double-click **Launch.cmd**. For visible startup errors run `.\.venv\Scripts\python.exe -E -s -m pdc`.
+After setup, double-click **Launch.cmd**. PDC opens maximized. Press F11 or use the sidebar for fullscreen. Escape or F11 restores the previous mode. For visible startup errors run `.\.venv\Scripts\python.exe -E -s -m pdc`.
 
 ## Using the app
 
@@ -24,9 +36,13 @@ After setup, double-click **Launch.cmd**. For visible startup errors run `.\.ven
 
 Missing providers, restricted access or timeouts can give partial results. Windows disk health and SMART prediction are separate signals. Disk temperature requires an associated storage reliability counter. CPU and GPU temperature sensors are unavailable. Reopen PDC to refresh cached processor, board and memory module data. The app does not analyze dumps or repair problems.
 
+![Dark device inventory with synthetic examples](docs/devices.png)
+
+Both screenshots use synthetic fixtures. See [limitations](LIMITATIONS.md), [proposed changes](CHANGELOG.md) and [readiness](READINESS.md).
+
 ## Local executable
 
-For a development build and verification steps, see [packaging](PACKAGING.md). The one-folder executable requires its adjacent files. No signed release is available.
+Install requirements-build.in, generate the icon with make_icon.py and build pdc.spec using the [local build instructions](PACKAGING.md). [Third-party clearance](THIRD_PARTY_NOTICES.md) is pending. The one-folder executable requires its adjacent files. No signed release is available.
 
 ## Development
 

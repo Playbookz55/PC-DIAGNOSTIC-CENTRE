@@ -4,17 +4,35 @@ Development builds only. No installer, signing, tag or release is produced. The 
 
 ## Build and verify
 
-Start in a trusted checkout with a project virtual environment. Use an empty output directory. From PowerShell run
+Use the README virtual environment and Python 3.14.8 x64. Select a fresh unsynchronized directory. Stop on error.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-build.in
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -m PyInstaller pdc.spec
-$check = Start-Process .\dist\PDC\PDC.exe -ArgumentList '--smoke-check' -Wait -PassThru
-$check.ExitCode
+$py = '.\.venv\Scripts\python.exe'
+$out = Join-Path $env:LOCALAPPDATA 'PDC-local-rebuild'
+New-Item -ItemType Directory "$out\legal"
+$env:PYINSTALLER_CONFIG_DIR = "$out\cache"
+& $py -m pip install --only-binary=:all: -r requirements-build.in
+& $py -m pip check
+& $py make_icon.py
+& $py -m unittest discover -s tests
+& $py -m PyInstaller --distpath "$out\portable" --workpath "$out\work" pdc.spec
 ```
 
-Keep the whole `dist/PDC` directory together. Run `PDC.exe` without arguments for normal use. The smoke check opens the desktop, requires CPU and device rows, a successful System event query and a live sample, constructs each page and closes. Zero means those checks passed. Missing optional sensors are accepted. The check neither exports a report nor simulates hardware.
+Save [LGPL-3.0-only.txt](https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/LGPL-3.0-only.txt), [GPL-3.0-only.txt](https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/GPL-3.0-only.txt) and [OpenSSL.txt](https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.9/LICENSE.txt) under the new legal directory with those filenames. Verify the texts against shipped versions.
+
+```powershell
+& $py assemble.py $out
+Get-Content "$out\SHA256SUMS"
+$zip = "$out\PDC-0.3.0-beta.1-win64.zip"
+Get-FileHash $zip -Algorithm SHA256
+Expand-Archive $zip "$out\extracted"
+& "$out\extracted\PDC\PDC.exe" --smoke-check | Out-Null
+$LASTEXITCODE
+```
+
+MANIFEST.sha256 covers payload files except itself. SHA256SUMS covers the manifest, executable and ZIP. Verify hashes before use. Builds may differ across environments. See [open compliance items](THIRD_PARTY_NOTICES.md).
+
+Keep the whole `portable/PDC` directory together. Run `PDC.exe` without arguments for normal use. The smoke check opens the desktop, requires CPU and device rows, a successful System event query and a live sample, constructs each page and closes. Zero means those checks passed. Missing optional sensors are accepted. The check neither exports a report nor simulates hardware.
 
 PyInstaller's built-in hooks collected PySide6, Shiboken and psutil without extra hidden imports. The spec includes the fixed Windows query script as data. Compare its hash with the checkout after building. Use a trusted folder and protect all DLLs, plugins and the script from untrusted changes. Never distribute just the executable.
 

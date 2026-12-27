@@ -9,3 +9,5 @@ Run a trusted checkout or intact local build as a standard user. PDC performs re
 - Logs, reports, dumps, screenshots, environments and builds belong outside version control. Use synthetic fixtures for bug reports.
 
 Report vulnerabilities privately through GitHub private vulnerability reporting if enabled. Otherwise ask the owner for a private contact channel without publishing sensitive details.
+
+The unsigned local beta requires a trusted folder. Treat adjacent DLLs, Qt plugins and scripts as executable code. Check hashes against a trusted digest. Leave Windows protections enabled. Build and extract outside synchronized directories.
