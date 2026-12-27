@@ -1,16 +1,24 @@
-# Release gate
+# Windows beta distribution review
 
-**NOT RELEASE READY**. No publication or tag is authorized.
+**Source available · portable distribution blocked**
 
-- [x] Verify source and portable window behavior, synthetic tests and Windows 10 execution.
-- [ ] Clear third-party source and notice obligations in THIRD_PARTY_NOTICES.md.
-- [ ] Verify independent clean-machine execution, Windows 11 and representative display configurations.
-- [ ] Review unsigned-build policy, complete signing if selected and recheck the exact final bytes.
-- [ ] Obtain explicit owner authorization for tagging, binary distribution and publication.
+The owner authorized a prerelease only after redistribution compliance is established. That condition remains open. Do not create a tag, draft, release or upload until it clears.
 
-## Future procedure after all gates clear
+## Evidence
 
-1. From the approved clean main commit, run the full local suite and confirm the exact GitHub Actions SHA passed. Review version, notes, support policy and source artifacts.
-2. Follow PACKAGING.md in a fresh local folder. Sign before hashing if applicable. Verify the extracted application, manifest and checksums. Prepare the matching third-party source and notices.
-3. After explicit authorization, create an annotated version tag pointing at the tested SHA and push only that tag. In GitHub Releases select the verified tag, mark beta builds as prereleases and paste the reviewed CHANGELOG entry.
-4. Attach only the approved ZIP, SHA-256 list and required source materials. Verify filenames, privacy, signatures, hashes and working source access before publishing. Recheck published downloads against the approved digest.
+- [x] Test the desktop and local portable build on Windows 10 x64. Verify the extracted smoke check and window controls.
+- [x] Compare the ZIP with the portable folder, verify SHA-256 digests and exclude private screenshots from Git and the archive.
+- [x] Run the synthetic regression suite and provide a Windows CI workflow.
+- [x] Identify upstream Qt, PySide6 and Shiboken 6.12.1 sources and record runtime families.
+- [ ] Complete the exact binary-to-source mapping, third-party copyright notices and corresponding-source provision in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- [ ] Establish redistribution rights for the Microsoft files or produce and verify a package that uses permissible prerequisites.
+- [ ] Confirm the exact software OpenGL build and incorporated licenses, or exclude the optional fallback and retest rendering.
+
+The beta is unsigned. Windows 11 and a separate clean machine remain unverified. Keep these limitations visible in any future publication.
+
+## After compliance clears
+
+1. Rebuild from the approved commit using [PACKAGING.md](PACKAGING.md). Include the final license materials and corresponding source access instructions. Review the [proposed notes](CHANGELOG.md).
+2. Recheck all digests, the extracted application, source retrieval and the exact commit's CI status. Verify that neither build artifacts nor diagnostics are tracked.
+3. Create the annotated beta tag on the tested commit and push only that tag. Use GitHub Releases to publish a prerelease with the approved ZIP, checksums, notices and corresponding source materials.
+4. Download each published artifact into a clean directory, compare it against the approved SHA-256 values and check source access before linking the release from the README.

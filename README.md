@@ -1,49 +1,72 @@
-<img src="pdc/mark.svg" width="76" alt="Monitor and pulse mark">
+<p align="center"><img src="pdc/mark.svg" width="88" alt="PC Diagnostic Centre logo"></p>
 
 # PC Diagnostic Centre
 
-**0.3.0-beta.1 · source preview · no public binary release**
+[![Windows compatibility](https://github.com/Playbookz55/PC-DIAGNOSTIC-CENTRE/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/Playbookz55/PC-DIAGNOSTIC-CENTRE/actions/workflows/windows.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-087e73)](LICENSE)
 
- A read-only Windows desktop diagnostic tool. See live activity, inspect hardware and drivers, review system events and save a privacy-filtered summary. No cloud service or administrator prompt is required.
+**A read-only Windows desktop app for investigating slowdowns, restarts and device problems.** Inspect live activity, see what Windows recorded and save a privacy-filtered summary without changing system settings.
 
-![Dashboard with synthetic activity](docs/dashboard.png)
+**0.3.0-beta.1 · Run from source** · [Quick setup](#run-from-source) · [Architecture](ARCHITECTURE.md) · [Limitations](LIMITATIONS.md)
 
-## What you can check
+![Dashboard showing synthetic usage graphs, low disk space and a device finding](docs/dashboard.png)
 
-Inspect hardware, correlate restarts, review device status and search startup entries. Smart Diagnosis explains findings and suggests manual next steps. Text and standalone HTML reports omit raw identifiers by default.
+## What can I learn?
 
-**Privacy** · No telemetry or automatic repairs. Names and paths can appear on screen. Preview reports and choose an unsynchronized folder.
+| Question | Where to look |
+| --- | --- |
+| Why does the PC feel slow? | **Dashboard and Performance** show CPU, memory, disk and network readings and the largest processes by resident memory. |
+| Did Windows crash? | **Crashes** groups related log entries, decodes known stop codes and distinguishes bug checks from other unexpected shutdowns. |
+| Which device needs attention? | **Hardware and Drivers** let you search components, filter device states and compare matching driver events. |
+| Is the drive reporting a problem? | **Storage** separates capacity, Windows disk status, SMART prediction and temperature availability. |
+| What starts when I sign in? | **Startup** shows registrations, executable paths and available company metadata. |
+| What should I check next? | **Smart Diagnosis and Reports** explain evidence, confidence and manual next steps. Preview a text or self-contained HTML report before saving. |
+
+![Dark theme with synthetic device status codes and search controls](docs/devices.png)
+
+Both screenshots use synthetic examples.
 
 ## Run from source
 
-Tested locally on x64 Windows 10 22H2. Windows 11 remains unverified. Use 64-bit Python 3.14 with pip. From the repository folder in PowerShell, run
+Use Windows x64, Python 3.14 x64, Git and PowerShell. Run as a standard user.
 
 ```powershell
+git clone https://github.com/Playbookz55/PC-DIAGNOSTIC-CENTRE.git
+Set-Location PC-DIAGNOSTIC-CENTRE
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
 .\Launch.cmd
 ```
 
-After setup, double-click **Launch.cmd**. PDC opens maximized. Press F11 or use the sidebar for fullscreen. Escape or F11 restores the previous mode. For visible startup errors run `.\.venv\Scripts\python.exe -E -s -m pdc`.
+After setup, double-click **Launch.cmd**. A scan starts automatically. **F11** toggles fullscreen and **Escape** restores the previous window mode. Settings offers 2, 5 and 10 second intervals. Monitoring pauses while minimized.
 
-## Using the app
+## Privacy and security
 
-- The first scan starts automatically. Quick scan repeats it. Cancel stops the current query. Progress counts returned sections, including unavailable ones. If the scan is partial, review missing sources before drawing conclusions.
-- Dashboard and Performance show the last 31 readings. Disk and network show aggregate throughput in MiB/s. Process ranking uses resident memory. Process lists refresh only in Performance. Settings offers 2, 5 or 10 seconds between samples. Monitoring pauses when minimized. Preferences reset on exit.
-- Hardware, Drivers, Startup and Storage use Windows inventory providers. Search larger tables, select a status filter in Drivers or click column headers to sort. Hover over clipped values for full text. Device and driver lists are capped at 1,500 rows each and startup at 200. Startup coverage is limited to Win32_StartupCommand. File company metadata is best effort for local Windows and Program Files executables.
-- Open Crashes to review selected Windows System events from up to 300 candidate records in 30 days. Different ID types within two minutes can form one estimated incident. Codes appear in hexadecimal when available. Check the underlying records for timing conflicts. Compare the timestamps with Event Viewer. Smart Diagnosis separates observed issues from possible explanations.
-- Use Reports to save the selected UTF-8 plain text or standalone HTML source exactly as previewed. Reopen Reports to refresh the snapshot. Review it before sharing. Screen views may include private paths. Avoid screenshots of device, process or startup lists.
+PDC reads local providers without telemetry, diagnostic uploads or automated repairs. No cloud account is required. Screens can show device names and paths. Reports use selected numerical readings and fixed explanations, omitting raw event payloads and personal identifiers. Review the preview and choose an unsynchronized destination. See [security and disclosure](SECURITY.md).
 
-Missing providers, restricted access or timeouts can give partial results. Windows disk health and SMART prediction are separate signals. Disk temperature requires an associated storage reliability counter. CPU and GPU temperature sensors are unavailable. Reopen PDC to refresh cached processor, board and memory module data. The app does not analyze dumps or repair problems.
+## How it works
 
-![Dark device inventory with synthetic examples](docs/devices.png)
+| Layer | Implementation |
+| --- | --- |
+| Collection | [Python and psutil](pdc/collect.py) sample counters. A [fixed PowerShell script](pdc/windows.ps1) reads Windows CIM and System events with a bounded helper lifetime. |
+| Interpretation | [Evidence matching](pdc/evidence.py) checks provider, time and stop codes. [Local rules](pdc/analysis.py) produce findings and filtered reports. |
+| Interface | [PySide6](pdc/app.py) separates scan and monitoring workers from the UI. [Qt widgets](pdc/widgets.py) draw a bounded 31-sample history. |
 
-Both screenshots use synthetic fixtures. See [limitations](LIMITATIONS.md), [proposed changes](CHANGELOG.md) and [readiness](READINESS.md).
+## Verification and limits
 
-## Local executable
+Tested on a physical Windows 10 22H2 x64 computer. **Windows 11 and a clean host without Python remain unverified.** CI runs synthetic tests on Windows Server. A partial scan indicates incomplete coverage. Sensors depend on hardware and permissions. Event groups are estimates and cannot identify the exact cause of every crash. [Full limitations](LIMITATIONS.md)
 
-Install requirements-build.in, generate the icon with make_icon.py and build pdc.spec using the [local build instructions](PACKAGING.md). [Third-party clearance](THIRD_PARTY_NOTICES.md) is pending. The one-folder executable requires its adjacent files. No signed release is available.
+Run the same regression suite locally after setup.
 
-## Development
+```powershell
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
-Run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`. The [Windows workflow](.github/workflows/windows.yml) runs synthetic tests on Windows Server. It does not verify physical hardware or Windows 11. See [architecture](ARCHITECTURE.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Project code is MIT licensed. PySide6, Qt and other dependencies retain their own licenses.
+Tests cover incident grouping, device codes, malformed data, export privacy, scan cancellation, window restoration and icon resources. See the [workflow](.github/workflows/windows.yml) and [contribution guide](CONTRIBUTING.md). Please use synthetic data in issues and pull requests.
+
+## Build and licensing
+
+For a local Windows build, install the pinned build requirements, regenerate the icon and run PyInstaller using [PACKAGING.md](PACKAGING.md). Keep the entire one-folder build together. Public binary distribution is pending [third-party clearance](THIRD_PARTY_NOTICES.md).
+
+Original code and artwork use the [MIT license](LICENSE). Dependencies retain their own terms. [Changelog](CHANGELOG.md) · [Release checklist](READINESS.md)
