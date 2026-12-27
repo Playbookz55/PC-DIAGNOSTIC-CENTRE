@@ -1,20 +1,23 @@
 import sys
 import threading
-from collections import deque
+import time
+from collections import Counter, deque
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal, QTimer
-from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QMainWindow,
+from PySide6.QtCore import Qt, QThread, Signal, QTimer, QSaveFile, QIODevice
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from . import collect
-from .analysis import diagnose, events, missing, report
+from . import VERSION
+from .analysis import diagnose, events, missing, report, html_report, pressure
+from .evidence import device_key, device_status, explain, incidents
 from .widgets import Plot, box, label, style, table
 
 PAGES = ['Dashboard', 'Performance', 'Hardware', 'Crashes', 'Drivers',
-         'Storage', 'Startup', 'Smart Diagnosis', 'Reports']
+         'Storage', 'Startup', 'Smart Diagnosis', 'Reports', 'Settings']
 TRACKS = [('cpu', 'CPU', '#168f88'), ('ram', 'Memory', '#5787eb'),
           ('disk', 'Disk I/O', '#a56ce1'), ('network', 'Network', '#e38a35')]
 
@@ -34,24 +37,30 @@ class Worker(QThread):
             self.update.emit('failure', None)
 
 
-def monitor(stop, emit):
-    sampler = collect.Monitor()
-    count = 0
-    while not stop.is_set():
-        emit('sample', sampler.sample())
-        if count % 5 == 0:
-            emit('processes', collect.attempt(collect.processes))
-        count += 1
-        stop.wait(2)
+class Monitoring:
+    def __init__(self):
+        self.interval = 2
+        self.minimized = False
+        self.performance = False
+
+    def run(self, stop, emit):
+        sampler = collect.Monitor()
+        next_list = 0
+        while not stop.is_set():
+            if not self.minimized:
+                emit('sample', sampler.sample())
+                if self.performance and time.monotonic() >= next_list:
+                    emit('processes', collect.attempt(collect.processes))
+                    next_list = time.monotonic() + 10
+                elif not self.performance:
+                    next_list = 0
+            else:
+                sampler.last = None
+            stop.wait(self.interval)
 
 
 def size(n):
     return f'{n / collect.GIB:.1f} GiB' if n else 'Unavailable'
-
-
-def device_status(code):
-    return {0: 'No error reported', 10: 'Cannot start', 22: 'Disabled', 28: 'Driver missing',
-            31: 'Driver cannot load', 43: 'Device reported a problem', None: 'Unavailable'}.get(code, 'Check Device Manager')
 
 
 class Window(QMainWindow):
@@ -64,7 +73,10 @@ class Window(QMainWindow):
         self.history = deque(maxlen=31)
         self.data, self.plots, self.tasks = {}, {}, []
         self.page, self.dark, self.busy = 0, False, False
-        self.scanner, self.watcher = Worker(collect.scan), Worker(monitor)
+        self.monitoring = Monitoring()
+        self.cached = False
+        self.scanner = Worker(lambda stop, emit: collect.scan(stop, emit, self.cached))
+        self.watcher = Worker(self.monitoring.run)
         self.scanner.update.connect(self.receive)
         self.watcher.update.connect(self.receive)
         self.scanner.finished.connect(self.scanned)
@@ -74,7 +86,7 @@ class Window(QMainWindow):
         layout = QHBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
         side = box(layout, role='side', pad=14)
-        side.setSpacing(5)
+        side.setSpacing(2)
         side.parentWidget().setFixedWidth(211)
         brand = box(side, True, 'row', 4)
         logo = label('PC', 'logo')
@@ -82,12 +94,17 @@ class Window(QMainWindow):
         logo.setFixedSize(39, 39)
         brand.addWidget(logo)
         brand.addWidget(label('Diagnostic\nCentre', 'head'))
-        side.addSpacing(14)
+        side.addSpacing(6)
         self.buttons = []
         for i, name in enumerate(PAGES):
             button = QPushButton(name)
             button.setObjectName('nav')
             button.setCheckable(True)
+            button.setToolTip(['Current activity and most important findings', 'Resource history and process memory',
+                               'Components and connected devices', 'Grouped Windows restart records',
+                               'Find devices and check error codes', 'Disk capacity, health and sensors',
+                               'Programs registered for sign-in', 'Evidence, confidence and next steps',
+                               'Preview a privacy-filtered snapshot', 'Monitoring and diagnostic limits'][i])
             button.clicked.connect(lambda checked, n=i: self.show_page(n))
             side.addWidget(button)
             self.buttons.append(button)
@@ -128,7 +145,8 @@ class Window(QMainWindow):
             self.action.setEnabled(False)
             self.status.setText('Cancelling…')
             return
-        self.data = {}
+        self.cached = all(self.data.get(k) for k in collect.STATIC)
+        self.data = {k: self.data[k] for k in collect.STATIC} if self.cached else {}
         self.busy = True
         self.action.setText('Cancel scan')
         self.status.setText('Scanning…')
@@ -139,6 +157,9 @@ class Window(QMainWindow):
     def scanned(self):
         self.busy = False
         state = 'Cancelled' if self.scanner.stop.is_set() else 'Partial' if missing(self.data) else 'Scanned'
+        if self.data.get('failed') and state != 'Cancelled':
+            state = 'Failed'
+        self.data.update(state=state, scanned=datetime.now())
         self.status.setText(state + '  ·  ' + datetime.now().strftime('%H:%M'))
         self.action.setEnabled(True)
         self.action.setText('Quick scan')
@@ -146,9 +167,9 @@ class Window(QMainWindow):
 
     def receive(self, key, value):
         if key == 'sample':
-            before = diagnose(self.data, self.history)
+            before = pressure(self.history)
             self.history.append(value)
-            if self.page in (0, 7) and (len(self.history) == 1 or before != diagnose(self.data, self.history)):
+            if self.page in (0, 7) and (len(self.history) == 1 or before != pressure(self.history)):
                 self.show_page(self.page)
             self.refresh()
         elif key == 'processes':
@@ -162,9 +183,13 @@ class Window(QMainWindow):
                 self.tasks = []
                 self.show_page(self.page)
             else:
+                self.data['failed'] = True
                 self.status.setText('Scan interrupted')
         else:
             self.data[key] = value
+            if self.busy and not self.scanner.stop.is_set():
+                count = sum(k in self.data for k in collect.SECTIONS)
+                self.status.setText(f'Scanning  {count} / {len(collect.SECTIONS)}')
             if key == 'volumes' and self.page == 0:
                 self.show_page(0)
 
@@ -173,6 +198,15 @@ class Window(QMainWindow):
             v = self.history[-1].get(key) if self.history else None
             number.setText(('—' if v is None else f'{v:.0f}%' if key in ('cpu','ram') else f'{v:.2f}'))
             plot.update()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == event.Type.WindowStateChange and hasattr(self, 'monitoring'):
+            was = self.monitoring.minimized
+            self.monitoring.minimized = self.isMinimized()
+            if was and not self.monitoring.minimized:
+                self.history.clear()
+                self.refresh()
 
     def closeEvent(self, event):
         for worker in (self.scanner, self.watcher):
@@ -188,6 +222,7 @@ class Window(QMainWindow):
     def show_page(self, n, preserve=False):
         offset = self.scroll.verticalScrollBar().value() if preserve else 0
         self.page = n
+        self.monitoring.performance = n == 1
         self.title.setText(PAGES[n])
         for i, button in enumerate(self.buttons):
             button.setChecked(i == n)
@@ -214,24 +249,45 @@ class Window(QMainWindow):
         elif n in range(2, 7):
             self.inventory(column, n)
         elif n == 8:
-            column.addWidget(label('Preview  /  Names, paths, device identifiers and raw events are omitted. Reopen this page to refresh the snapshot.', 'muted', True))
+            column.addWidget(label('Snapshot includes scan time, usage, event counts and findings. Names, paths and raw events are omitted. HTML shows the exact source to be saved.', 'muted', True))
             panel = box(column)
+            formats = QComboBox()
+            formats.addItems(['Plain text', 'HTML source'])
+            panel.addWidget(formats)
             preview = QPlainTextEdit()
             preview.setReadOnly(True)
-            preview.setPlainText(report(self.data, self.history))
+            snapshot = report(self.data, self.history)
+            preview.setPlainText(snapshot)
+            formats.currentIndexChanged.connect(lambda i: preview.setPlainText(html_report(snapshot) if i else snapshot))
             preview.setMinimumHeight(330)
             panel.addWidget(preview)
-            save = QPushButton('Export text report')
+            save = QPushButton('Export preview')
             save.setEnabled(not self.busy)
-            save.clicked.connect(lambda: self.export(preview.toPlainText()))
+            save.clicked.connect(lambda: self.export(preview.toPlainText(), formats.currentIndex()))
             panel.addWidget(save)
+        elif n == 9:
+            panel = box(column)
+            panel.addWidget(label('PC Diagnostic Centre  ·  ' + VERSION, 'head'))
+            panel.addWidget(label('Monitoring interval'))
+            timing = QComboBox()
+            timing.addItems(['2 seconds', '5 seconds', '10 seconds'])
+            timing.setCurrentIndex([2, 5, 10].index(self.monitoring.interval))
+            timing.currentIndexChanged.connect(self.set_interval)
+            panel.addWidget(timing)
+            panel.addWidget(label('Monitoring pauses when minimized. Settings and cached CPU, motherboard and memory data last until you close the app.', 'muted', True))
+            panel.addWidget(label('Diagnostic limits', 'head'))
+            panel.addWidget(label('Event groups are estimates. Windows storage status and SMART are independent. CPU and GPU temperatures are unavailable. Restricted providers may return no data. No repairs are performed.', 'body', True))
         column.addStretch()
         self.scroll.setWidget(body)
         self.scroll.verticalScrollBar().setValue(offset)
         self.refresh()
 
+    def set_interval(self, i):
+        self.monitoring.interval = [2, 5, 10][i]
+        self.history.clear()
+
     def charts(self, column, large):
-        column.addWidget(label('LIVE ACTIVITY     /     2-second samples     ·     Last minute', 'accent'))
+        column.addWidget(label(f'LIVE ACTIVITY     /     {self.monitoring.interval}s interval     ·     31 samples', 'accent'))
         for i, (key, title, color) in enumerate(TRACKS):
             if i % (2 if large else 4) == 0:
                 row = box(column, True, 'row', 0)
@@ -281,16 +337,24 @@ class Window(QMainWindow):
             row.addWidget(name)
             row.addWidget(label(value, wrap=True), 1)
 
-    def export(self, text):
-        path, _ = QFileDialog.getSaveFileName(self, 'Save preview', 'PDC-report.txt', 'Text (*.txt)')
+    def export(self, text, html=False):
+        suffix = '.html' if html else '.txt'
+        path, _ = QFileDialog.getSaveFileName(self, 'Save preview', 'PDC-report' + suffix, 'Report (*' + suffix + ')')
         if path:
             try:
-                if not path.lower().endswith('.txt'):
+                if (not path.lower().endswith(suffix) or ':' in Path(path).name
+                        or path.startswith(('\\\\\\\\', '//')) or Path(path).is_symlink()):
                     raise ValueError
-                Path(path).write_text(text, encoding='utf8')
+                output = QSaveFile(path)
+                raw = text.encode('utf8')
+                if not output.open(QIODevice.WriteOnly):
+                    raise OSError
+                if output.write(raw) != len(raw) or not output.commit():
+                    output.cancelWriting()
+                    raise OSError
                 self.status.setText('Report saved')
             except (OSError, ValueError):
-                QMessageBox.warning(self, 'Export failed', 'Choose a writable .txt file.')
+                QMessageBox.warning(self, 'Export failed', 'Choose a writable file with the selected extension.')
 
 
     def inventory(self, column, n):
@@ -306,7 +370,7 @@ class Window(QMainWindow):
             if rows is not None and source in ('startup', 'events'):
                 empty = 'No matching entries in the queried records'
             table(panel, headers, items if items is not None else
-                  [[r.get(f) for f in fields] for r in rows or []], empty)
+                  [[r.get(f) for f in fields] for r in rows or []], empty, search=n in (2, 4, 6) and (source in ('devices', 'drivers', 'startup') or len(rows or []) > 1))
 
         devices = data.get('devices') or []
         if n == 2:
@@ -321,22 +385,29 @@ class Window(QMainWindow):
             section('Storage hardware', 'drives', ['Model', 'Interface', 'Capacity'], [],
                     [(r.get('Model'), r.get('InterfaceType'), size(r.get('Size'))) for r in data.get('drives') or []])
             section('Present devices', 'devices', ['Name', 'Status'], ['Name', 'Status'],
-                    note='Temperatures unavailable. No validated temperature provider is connected.')
+                    note='CPU and GPU temperatures unavailable. See Storage for disk sensors.')
         if n in (3, 4, 5):
             records = [(r.get('Time'), name, r['Id'], r.get('Code') or '—', r['Provider'])
                        for name, r in events(data)
                        if r['Id'] in {3: (41, 6008, 1001), 4: (219, 4101, 10110, 10111), 5: (7, 51, 153)}[n]]
             if n == 3:
+                groups = incidents(events(data))
+                section('Incident estimates', 'events', ['Local time', 'Observation', 'Event IDs', 'Stop code and meaning'], [],
+                        [(str(g['date'] or 'Unavailable'), 'Confirmed bug check' if g['confirmed'] else 'Unclean shutdown',
+                          ', '.join(map(str, g['ids'])), explain(g['code']) if g['confirmed'] else '—') for g in groups],
+                        'Different record types within two minutes are grouped if codes agree. Delayed or missing records can split incidents. Nearby restarts can merge.')
                 column.addWidget(label('Unexpected shutdowns can follow power loss or a freeze. A bug check confirms a Windows stop error. Several records can describe one incident. The cause remains unknown.', 'body', True))
             if n == 4:
-                by_id = {r.get('DeviceID'): r for r in data.get('drivers') or [] if r.get('DeviceID')}
+                links = Counter(device_key(e) for _, e in events(data) if e['Id'] == 219 and device_key(e))
+                by_id = {device_key(r): r for r in data.get('drivers') or [] if r.get('DeviceID')}
                 rows = []
                 for r in sorted(devices, key=lambda r: r.get('ConfigManagerErrorCode') or 0, reverse=True):
                     code = r.get('ConfigManagerErrorCode')
-                    driver = by_id.get(r.get('DeviceID'), {})
-                    rows.append((r.get('Name'), code, device_status(code), driver.get('DriverVersion')))
-                section('Device status', 'devices', ['Device', 'Code', 'Meaning', 'Version'], [], rows,
-                        'Check nonzero codes in Device Manager. Disabled devices can be intentional.')
+                    driver = by_id.get(device_key(r), {})
+                    matches = links[device_key(r)]
+                    rows.append((r.get('Name'), code, device_status(code), driver.get('DriverVersion'), matches if data.get('events') is not None else None))
+                section('Device status', 'devices', ['Device', 'Code', 'Meaning', 'Version', 'Matched 219 records'], [], rows,
+                        'Check nonzero codes in Device Manager. Only exact device IDs match event 219. A match does not prove a crash cause. Check compatibility with the manufacturer.')
                 section('Installed drivers', 'drivers', ['Device', 'Provider', 'Version'],
                         ['DeviceName', 'DriverProviderName', 'DriverVersion'])
             if n == 5:
@@ -348,6 +419,10 @@ class Window(QMainWindow):
                         [(r.get('FriendlyName'), size(r.get('Size')),
                           {0:'Healthy', 1:'Warning', 2:'Unhealthy'}.get(r.get('HealthStatus'), 'Unknown'))
                          for r in data.get('disks') or []])
+                section('Disk temperature', 'temperatures', ['Model', 'Temperature'], [],
+                        [(r.get('Model'), str(r['Temperature']) + ' °C' if r.get('Temperature') else None)
+                         for r in data.get('temperatures') or []],
+                        'Windows storage reliability counters. Missing or unsupported readings remain unavailable.')
                 section('SMART failure prediction', 'smart', ['Sensor', 'Reading'], [],
                         [(i, {True:'Failure predicted', False:'No prediction of failure'}.get(r.get('PredictFailure')))
                          for i, r in enumerate(data.get('smart') or [], 1)],

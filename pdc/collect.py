@@ -5,15 +5,82 @@ import os
 import platform
 import subprocess
 import time
+import threading
 from pathlib import Path
 
 import psutil
 
-SECTIONS = 'cpu gpu board memory drives devices drivers startup events disks smart'.split()
+SECTIONS = 'cpu gpu board memory drives devices drivers startup events disks smart temperatures'.split()
 GIB = 1024 ** 3
 
 
-def windows(stop, progress, timeout=75):
+STATIC = ('cpu', 'board', 'memory')
+
+
+def decode(line):
+    try:
+        obj = json.loads(line)
+        name, rows = obj['name'], obj['rows']
+        if name not in SECTIONS:
+            return None
+        if not isinstance(rows, list) or len(rows) > 1500:
+            return name, None
+        for row in rows:
+            if not isinstance(row, dict) or any(isinstance(v, (list, dict)) for v in row.values()):
+                return name, None
+            for key, value in row.items():
+                if isinstance(value, str):
+                    row[key] = value[:1024].encode('utf8', 'replace').decode()
+                if key in ('ConfigManagerErrorCode', 'Id', 'HealthStatus', 'Temperature', 'Code',
+                           'Capacity', 'Size') and value is not None:
+                    if type(value) is not int or not 0 <= value <= 2**64:
+                        row[key] = None
+            if name == 'temperatures' and not 0 < (row.get('Temperature') or 0) <= 125:
+                row['Temperature'] = None
+            if name == 'smart' and type(row.get('PredictFailure')) is not bool:
+                row['PredictFailure'] = None
+        return name, rows
+    except (TypeError, KeyError, ValueError, RecursionError):
+        return None
+
+
+def consume(proc, stop, progress, timeout):
+    # Drain the pipe concurrently so waiting for a provider never blocks cancellation.
+    failed = threading.Event()
+
+    def read_output():
+        try:
+            for _ in range(len(SECTIONS) + 1):
+                line = proc.stdout.readline(4194305)
+                if not line:
+                    return
+                if len(line) > 4194304:
+                    break
+                result = decode(line)
+                if result and not stop.is_set():
+                    progress(*result)
+        except (OSError, ValueError):
+            pass
+        failed.set()
+
+    reader = threading.Thread(target=read_output)
+    reader.start()
+    deadline = time.monotonic() + timeout
+    try:
+        while proc.poll() is None:
+            if stop.wait(.1) or failed.is_set() or time.monotonic() >= deadline:
+                proc.kill()
+                proc.wait()
+                if not stop.is_set():
+                    progress('failure', None)
+                return
+        if proc.returncode:
+            progress('failure', None)
+    finally:
+        reader.join()
+
+
+def windows(stop, progress, timeout=75, cached=False):
     if os.name != 'nt' or stop.is_set():
         return
     folder = ctypes.create_unicode_buffer(32768)
@@ -21,29 +88,16 @@ def windows(stop, progress, timeout=75):
         return
     shell = Path(folder.value) / 'WindowsPowerShell/v1.0/powershell.exe'
     script = Path(__file__).with_name('windows.ps1').read_text(encoding='utf-8-sig')
+    if cached:
+        script = '$cached = $true\n' + script
+    environment = os.environ.copy()
+    environment['PSModulePath'] = str(shell.parent / 'Modules')
     with subprocess.Popen(
         [str(shell), '-NoLogo', '-NonInteractive', '-NoProfile', '-Command', script],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW, cwd=folder.value
+        creationflags=subprocess.CREATE_NO_WINDOW, cwd=folder.value, env=environment
     ) as proc:
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                data = proc.communicate(timeout=.35)[0]
-                break
-            except subprocess.TimeoutExpired:
-                if stop.is_set() or time.monotonic() >= deadline:
-                    # Clean up only our own query helper.
-                    proc.kill()
-                    data = proc.communicate()[0]
-                    break
-    for line in data.splitlines():
-        try:
-            obj = json.loads(line)
-            if obj['name'] in SECTIONS:
-                progress(obj['name'], obj['rows'])
-        except (ValueError, TypeError, KeyError):
-            continue
+        consume(proc, stop, progress, timeout)
 
 
 def attempt(fn):
@@ -98,7 +152,10 @@ class Monitor:
         return values
 
 
-def scan(stop, progress):
+def scan(stop, progress, cached=False):
     progress('os', f'Windows {platform.release()}   •   {platform.version()}   •   {platform.machine()}')
     progress('volumes', attempt(volumes))
-    windows(stop, progress)
+    if cached:
+        windows(stop, progress, cached=True)
+    else:
+        windows(stop, progress)

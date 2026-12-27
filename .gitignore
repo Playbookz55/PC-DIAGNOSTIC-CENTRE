@@ -53,3 +53,14 @@ PDC-*
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+*.mdmp
+*.hdmp
+*.etl.zip
+*.pdb
+*.msi
+*.7z
+*.htm
+*.whl
+*.tar.gz
+*.dmp.*

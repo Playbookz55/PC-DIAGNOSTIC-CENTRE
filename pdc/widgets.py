@@ -3,7 +3,7 @@ from html import escape
 from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QColor, QPainter, QPen, QPainterPath, QLinearGradient
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QComboBox, QLineEdit, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 
 def label(text, role='body', wrap=False):
@@ -26,10 +26,31 @@ def box(parent, horizontal=False, role='card', pad=18):
     return layout
 
 
-def table(parent, headers, rows, empty='No entries returned', limit=10):
+class Cell(QTableWidgetItem):
+    def __lt__(self, other):
+        try:
+            return float(self.text().split()[0].rstrip('%')) < float(other.text().split()[0].rstrip('%'))
+        except (ValueError, IndexError):
+            return self.text().casefold() < other.text().casefold()
+
+
+def table(parent, headers, rows, empty='No entries returned', limit=10, search=False):
     if not rows:
         parent.addWidget(label(empty, 'muted', True))
         return
+    if search:
+        bar = box(parent, True, 'filters', 0)
+        query = QLineEdit()
+        query.setPlaceholderText('Search all columns')
+        query.setClearButtonEnabled(True)
+        query.setAccessibleName('Search ' + headers[0])
+        bar.addWidget(query, 1)
+        mode = QComboBox() if 'Code' in headers else None
+        if mode is not None:
+            mode.addItems(['All devices', 'Needs attention', 'Disabled', 'No error', 'Unknown'])
+            bar.addWidget(mode)
+        count = label(str(len(rows)), 'muted')
+        bar.addWidget(count)
     grid = QTableWidget(len(rows), len(headers))
     grid.setHorizontalHeaderLabels(headers)
     grid.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -41,7 +62,7 @@ def table(parent, headers, rows, empty='No entries returned', limit=10):
     for i, row in enumerate(rows):
         for j, value in enumerate(row):
             text = 'Unavailable' if value is None or value == '' else str(value)
-            item = QTableWidgetItem(text)
+            item = Cell(text)
             item.setToolTip('<qt>' + escape(text) + '</qt>')
             grid.setItem(i, j, item)
     grid.resizeColumnsToContents()
@@ -49,7 +70,27 @@ def table(parent, headers, rows, empty='No entries returned', limit=10):
         grid.setColumnWidth(j, min(370, max(100, grid.columnWidth(j) + 18)))
     grid.horizontalHeader().setStretchLastSection(True)
     grid.setFixedHeight(58 + min(len(rows), limit) * grid.verticalHeader().defaultSectionSize())
+    grid.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
+    grid.horizontalHeader().setToolTip('Click a column heading to sort. Drag its edge to resize.')
+    grid.setSortingEnabled(True)
+    if search:
+        def apply_filter():
+            needle = query.text().strip().casefold()
+            visible = 0
+            for i in range(grid.rowCount()):
+                show = any(needle in grid.item(i, j).text().casefold() for j in range(grid.columnCount()))
+                if 'Code' in headers:
+                    code = grid.item(i, headers.index('Code')).text()
+                    show &= [True, code not in ('0', '22', '45', 'Unavailable'),
+                             code == '22', code == '0', code == 'Unavailable'][mode.currentIndex()]
+                grid.setRowHidden(i, not show)
+                visible += int(show)
+            count.setText(f'{visible} / {len(rows)}')
+        query.textChanged.connect(apply_filter)
+        if 'Code' in headers:
+            mode.currentIndexChanged.connect(apply_filter)
     parent.addWidget(grid)
+    return grid
 
 
 class Plot(QWidget):
@@ -110,9 +151,12 @@ def style(dark):
     #muted {{color:{sub};font-size:13px;}}
     #accent {{color:{accent};font-weight:600;font-size:13px;}}
     #warn {{color:{'#ffc277' if dark else '#99500b'};font-weight:bold;}}
+    QLineEdit,QComboBox {{background:{bg};border:1px solid {border};border-radius:6px;padding:6px;}}
+    QComboBox QAbstractItemView {{background:{card};color:{fg};}}
     QPushButton {{border:1px solid {border};padding:9px 14px;border-radius:9px;background:{card};font-weight:600;}}
     QPushButton#nav {{text-align:left;border:none;padding:8px 12px;color:{sub};}}
     QPushButton:hover,QPushButton#nav:hover,QPushButton#nav:checked {{background:{tint};color:{accent};}}
+    QPushButton#nav:checked {{border-left:4px solid {accent};font-weight:700;}}
     QPushButton#scan,#logo {{background:#087e73;color:white;border-radius:9px;font-weight:bold;}}
     #logo {{font-size:16px;}}
     QPushButton#scan:hover {{background:#00645c;}}
